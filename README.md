@@ -4,6 +4,10 @@
 [![Docs](https://github.com/veermshah/wetware-emulator/actions/workflows/docs.yml/badge.svg)](https://veermshah.github.io/wetware-emulator/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+[![wetware-emulator demo](media/demo.gif)](media/demo.mp4)
+
+[Watch the 25-second demo](media/demo.mp4)
+
 A simulated cortical culture on a virtual multi-electrode array (MEA), with
 the kind of API you would use to run experiments on real neurons remotely:
 stimulate electrodes, record spikes, close the loop, watch the culture age.
