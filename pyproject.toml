@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wetware"
-version = "0.1.0"
+version = "0.2.0"
 description = "A simulated cortical culture on a virtual multi-electrode array, for prototyping biocompute experiments without a wet lab."
 readme = "README.md"
 license = { text = "MIT" }
@@ -28,7 +28,7 @@ dependencies = [
 [project.optional-dependencies]
 server = ["fastapi>=0.110", "uvicorn>=0.27", "httpx>=0.27", "websockets>=12"]
 plot = ["matplotlib>=3.7"]
-docs = ["mkdocs-material>=9.5", "mkdocstrings[python]>=0.24"]
+docs = ["build", "mkdocs-material>=9.5", "mkdocstrings[python]>=0.24"]
 dev = [
     "wetware[server,plot]",
     "pytest>=8",
@@ -50,7 +50,7 @@ Source = "https://github.com/veermshah/wetware-emulator"
 where = ["src"]
 
 [tool.setuptools.package-data]
-wetware = ["static/*", "py.typed"]
+wetware = ["static/*", "static/fonts/*", "py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

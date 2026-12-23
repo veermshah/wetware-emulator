@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wetware Emulator: practice on a simulated dish of neurons</title>
+<meta name="description" content="Write, break and fix a neuron-stimulation experiment before you use living cells. 1,000 simulated neurons on 64 electrodes, running in your browser.">
+<link rel="canonical" href="https://veermshah.github.io/wetware-emulator/">
+<meta property="og:title" content="Wetware Emulator">
+<meta property="og:description" content="Practice on a simulated dish of neurons before you use a real one.">
+<meta property="og:image" content="https://veermshah.github.io/wetware-emulator/img/dashboard.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1511'/%3E%3Cpath d='M3 18h9l2-9 4 16 3-7h8' fill='none' stroke='%237dffb2' stroke-width='2.6'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/b612-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="bench.css">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="wrap top"><a class="mark" href="./">Wetware Emulator</a><nav><a href="#python">Code</a><a href="#install">Install</a><a href="getting-started/">Docs</a><a href="https://github.com/veermshah/wetware-emulator">GitHub</a></nav></header>
+<main>
+  <section class="wrap hero">
+    <h1>Practice on a simulated dish of neurons.</h1>
+    <p>Labs can grow living neurons on a chip of electrodes and run experiments on them, but time on a real dish is scarce and slow. This is a stand-in: 1,000 simulated neurons under 64 electrodes. Write your experiment, find what breaks, then take the working version to real cells.</p>
+  </section>
+  <section class="wrap" aria-label="Live bench">
+    <div class="tries">
+      <button data-x="tire"><b>Tire it out</b><span>Send the same pulse slowly, then fast. See when the cells stop answering.</span></button>
+      <button data-x="unsafe"><b>Send an unsafe pulse</b><span>Ask for more current than the limit. It should refuse, not quietly clip.</span></button>
+      <button data-x="old"><b>Let it grow old</b><span>Skip 30 days. Cells die, electrodes fail, and your script has to cope.</span></button>
+    </div>
+    <div id="bench"><noscript>The bench needs JavaScript. The <a href="getting-started/">docs</a> work without it.</noscript></div>
+  </section>
+
+  <section class="wrap" id="python">
+    <h2>Now do it in code</h2>
+    <p class="lede">This is the real Python package, running in this page. Edit anything and press Run.</p>
+    <div class="ide">
+      <div class="ide-bar"><div class="wb-seg" role="group" aria-label="Example scripts">
+        <button data-script="first_recording" aria-pressed="true">First recording</button><button data-script="closed_loop" aria-pressed="false">Closed loop</button><button data-script="is_it_a_fluke" aria-pressed="false">Is it a fluke?</button><button data-script="unsafe_pulses" aria-pressed="false">Unsafe pulses</button></div>
+        <button class="wb-btn" id="mine">Load what I did on the bench</button></div>
+      <div class="ide-main"><div class="pane"><textarea id="code" aria-label="Python code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div>
+        <div class="pane"><pre id="out" tabindex="0" aria-label="Output" aria-live="polite" data-empty="Output appears here."></pre></div></div>
+      <div class="ide-bar"><button class="wb-go" id="run">Run</button><button class="wb-btn" id="save">Save .py</button><span id="took" role="status"></span></div>
+    </div>
+  </section>
+
+  <section class="wrap" id="why">
+    <h2>What it lets you get wrong first</h2>
+    <p class="lede">Each of these can ruin a session on a real rig. All of them happen here.</p>
+    <table>
+      <thead><tr><th scope="col">On a real rig</th><th scope="col">In the emulator</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Your own pulse blinds the electrodes</th><td>Every pulse adds an artifact, and recording is blanked for 3 ms. Count spikes too early and you get zero.</td></tr>
+        <tr><th scope="row">Cells tire when driven fast</th><td>Synapses use up their supply and recover over seconds, so a train at 10 per second gets a fraction of the reply.</td></tr>
+        <tr><th scope="row">The dish fires on its own</th><td>Bursts sweep the whole array without warning and land on top of the response you meant to measure.</td></tr>
+        <tr><th scope="row">Hardware and cells fail</th><td>As days pass, neurons die and electrodes drop out. Stimulating a dead one raises an error.</td></tr>
+        <tr><th scope="row">A pulse can do damage</th><td>Too much current, charge or rate, or charge left unbalanced, raises an error and sends nothing. The limits are placeholders: set your own.</td></tr>
+      </tbody>
+    </table>
+    <div class="not"><h3>What it can’t tell you</h3><p>What real neurons will do. The settings were tuned by hand so the activity looks plausible; they were not fitted to recordings. It also doesn’t learn: in the <a href="https://github.com/veermshah/wetware-emulator#closed-loop-pong">Pong example</a> the culture never got better. Use it to debug an experiment, not to predict its result. <a href="model/">How the model works</a></p></div>
+  </section>
+
+  <section class="wrap" id="install">
+    <h2>Run it on your own machine</h2>
+    <p class="lede">Python 3.10 or newer. Free and open source under the MIT license.</p>
+    <div class="cmd"><code>pip install "wetware[server,plot] @ git+https://github.com/veermshah/wetware-emulator"</code><button class="wb-btn" data-copy>Copy</button></div>
+    <div class="ways">
+      <div><h3>Python</h3><pre>from wetware import Culture, biphasic_pulse
+
+dish = Culture(n_neurons=1000, seed=42)
+dish.stimulate([27], biphasic_pulse(10))
+rec = dish.record(1000)</pre><p>Record, stimulate, close the loop, age the culture, save HDF5. <a href="api/">API guide</a></p></div>
+      <div><h3>HTTP</h3><pre>$ wetware serve
+
+from wetware.client import WetwareClient
+lab = WetwareClient("http://127.0.0.1:8000")
+dish = lab.create_culture(seed=42)
+dish.stimulate([27], biphasic_pulse(10))
+rec = dish.record(1000)</pre><p>The same calls against a server, the way a remote lab works.</p></div>
+      <div><h3>This bench</h3><pre>$ wetware dashboard
+
+$ wetware dashboard --neurons 2000 --div 35
+
+$ wetware run my_protocol.yaml</pre><p>The instrument above, on your own cultures. Or describe a whole <a href="reference/#protocols">protocol in YAML</a>.</p></div>
+    </div>
+  </section>
+</main>
+<footer class="wrap"><span>Made by <a href="https://www.veermshah.com">Veer Shah</a></span><a href="https://github.com/veermshah/wetware-emulator">Source</a><a href="getting-started/">Docs</a></footer>
+<script type="module" src="lab.js"></script>
+</body>
+</html>

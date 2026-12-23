@@ -2,9 +2,10 @@
 
 ``wetware dashboard`` starts a culture, runs it continuously on a background
 task, and streams frames over a WebSocket to a single-page UI showing an
-electrode heatmap, a scrolling spike raster, the array firing rate, and
-stimulation controls. Everything is served locally; the page has no
-external dependencies.
+64-electrode spike raster, the voltage on one electrode, and stimulation
+controls. Everything is served locally; the page has no external
+dependencies. The public site runs the same page and the same
+:class:`~wetware.bench.Bench` inside the browser instead of on a server.
 """
 
 from __future__ import annotations
@@ -12,27 +13,26 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import tempfile
 import threading
 import time
 from collections.abc import AsyncIterator
 from importlib import resources
+from pathlib import Path
 from typing import Any
 
-import numpy as np
-
-from .analysis import detect_bursts
+from .bench import Bench
 from .culture import Culture
-from .stimulation import PulseTrain, StimulationSafetyError, biphasic_pulse
+from .mea import MEA
+from .stimulation import StimulationSafetyError
 
 try:
     from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-    from fastapi.responses import HTMLResponse
+    from fastapi.responses import HTMLResponse, PlainTextResponse, Response
+    from fastapi.staticfiles import StaticFiles
     from pydantic import BaseModel, Field
 except ImportError as exc:  # pragma: no cover
     raise ImportError("the dashboard needs FastAPI: pip install 'wetware[server]'") from exc
-
-
-MAX_SPIKES_PER_FRAME = 3000
 
 
 class DashStim(BaseModel):
@@ -52,50 +52,66 @@ class DashAge(BaseModel):
     days: float = Field(..., ge=0, le=365)
 
 
+class DashListen(BaseModel):
+    electrode: int = Field(..., ge=0)
+
+
+class DashReset(BaseModel):
+    seed: int = Field(..., ge=0)
+
+
 class Runner:
-    """Advances a culture in fixed frames and fans frames out to listeners."""
+    """Advances a bench in fixed frames and fans frames out to listeners."""
 
     def __init__(self, culture: Culture, frame_ms: float = 100.0, speed: float = 1.0) -> None:
-        self.culture = culture
+        self.bench = Bench(culture, frame_ms)
         self.frame_ms = frame_ms
         self.speed = speed
         self.paused = False
         self.lock = threading.Lock()
         self.queues: set[asyncio.Queue[str]] = set()
         self.last_frame: dict[str, Any] | None = None
-        self.events: list[dict[str, Any]] = []
+
+    @property
+    def culture(self) -> Culture:
+        return self.bench.culture
+
+    @property
+    def events(self) -> list[dict[str, Any]]:
+        return self.bench.events
 
     def step(self) -> dict[str, Any]:
         with self.lock:
-            rec = self.culture.record(self.frame_ms)
-            health = self.culture.health.to_dict()
-            t_ms = self.culture.time_ms
-        t, e = rec.all_spikes()
-        if t.size > MAX_SPIKES_PER_FRAME:
-            keep = np.sort(np.random.default_rng(0).choice(t.size, MAX_SPIKES_PER_FRAME, False))
-            t, e = t[keep], e[keep]
-        counts = rec.counts
-        bursting = bool(detect_bursts(rec, bin_ms=10.0)) if counts.sum() else False
-        frame = {
-            "type": "frame",
-            "t_ms": t_ms,
-            "frame_ms": self.frame_ms,
-            "grid": list(rec.grid_shape),
-            "counts": counts.tolist(),
-            "rate_hz": float(counts.sum() / (self.frame_ms / 1000.0)),
-            "spikes": np.column_stack([np.round(t, 2), e]).tolist() if t.size else [],
-            "stim": [
-                [float(s), list(el)]
-                for s, el in zip(rec.stim.times_ms, rec.stim.electrodes, strict=True)
-            ],
-            "dead": rec.dead_electrodes,
-            "bursting": bursting,
-            "health": health,
-            "speed": self.speed,
-            "paused": self.paused,
-        }
+            frame = {**self.bench.step(), "speed": self.speed, "paused": self.paused}
         self.last_frame = frame
         return frame
+
+    def reset(self, seed: int) -> dict[str, Any]:
+        """Swap in a fresh culture with the same settings and a new seed."""
+        old = self.bench
+        c = old.culture
+        mea = MEA(
+            rows=c.mea.rows,
+            cols=c.mea.cols,
+            pitch_um=c.mea.pitch_um,
+            electrode_diameter_um=c.mea.electrode_diameter_um,
+            noise_rms_uv=c.mea.noise_rms_uv,
+            sample_rate_hz=c.mea.sample_rate_hz,
+        )
+        fresh = Culture(
+            n_neurons=c.n_neurons,
+            seed=seed,
+            mea=mea,
+            neuron_model=c.model.name,
+            dt_ms=c.dt_ms,
+            plasticity=c.plasticity,
+            div=old.start_div,
+        )
+        with self.lock:
+            self.bench = Bench(fresh, self.frame_ms)
+            self.bench.listen(old.listen_electrode)
+            self.last_frame = None
+            return self.bench.culture.info()
 
     async def broadcast(self, frame: dict[str, Any]) -> None:
         msg = json.dumps(frame)
@@ -144,10 +160,12 @@ def create_dashboard_app(
 
     app = FastAPI(title="wetware dashboard", lifespan=lifespan)
     app.state.runner = runner
+    static = Path(str(resources.files("wetware").joinpath("static")))
+    app.mount("/static", StaticFiles(directory=static), name="static")
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
-        return resources.files("wetware").joinpath("static/dashboard.html").read_text()
+        return (static / "dashboard.html").read_text(encoding="utf-8")
 
     @app.get("/api/info")
     def info() -> dict[str, Any]:
@@ -167,27 +185,54 @@ def create_dashboard_app(
 
     @app.post("/api/stimulate")
     def stimulate(req: DashStim) -> dict[str, Any]:
-        pulse = biphasic_pulse(req.amplitude_ua, req.phase_us)
-        wave = PulseTrain(pulse, req.n_pulses, req.frequency_hz) if req.n_pulses > 1 else pulse
         with runner.lock:
             try:
-                events = runner.culture.stimulate(req.electrodes, wave)
-            except StimulationSafetyError as e:
+                return runner.bench.stimulate(
+                    req.electrodes, req.amplitude_ua, req.n_pulses, req.frequency_hz, req.phase_us
+                )
+            except (StimulationSafetyError, ValueError, IndexError) as e:
                 raise HTTPException(422, str(e)) from e
-            except (ValueError, IndexError) as e:
+
+    @app.post("/api/listen")
+    def listen(req: DashListen) -> dict[str, int]:
+        """Choose the electrode whose voltage trace is streamed."""
+        with runner.lock:
+            try:
+                return {"electrode": runner.bench.listen(req.electrode)}
+            except IndexError as e:
                 raise HTTPException(422, str(e)) from e
-            t = runner.culture.time_ms
-        ev = {"t_ms": t, "kind": "stim", "detail": req.model_dump()}
-        runner.events.append(ev)
-        return {"scheduled": len(events), **ev}
+
+    @app.post("/api/reset")
+    def reset(req: DashReset) -> dict[str, Any]:
+        """Start again with a fresh culture grown from ``seed``."""
+        return runner.reset(req.seed)
+
+    @app.get("/api/script", response_class=PlainTextResponse)
+    def script() -> str:
+        """The session so far as a Python script."""
+        with runner.lock:
+            return runner.bench.script()
+
+    @app.get("/api/recording.h5")
+    def recording() -> Response:
+        """The last two minutes as an HDF5 file."""
+        with runner.lock:
+            try:
+                rec = runner.bench.recording()
+            except ValueError as e:
+                raise HTTPException(409, str(e)) from e
+        with tempfile.TemporaryDirectory() as td:
+            data = rec.to_hdf5(Path(td) / "recording.h5").read_bytes()
+        return Response(
+            data,
+            media_type="application/x-hdf5",
+            headers={"Content-Disposition": 'attachment; filename="wetware-recording.h5"'},
+        )
 
     @app.post("/api/age")
     def age(req: DashAge) -> dict[str, Any]:
         with runner.lock:
-            h = runner.culture.age(req.days).to_dict()
-            t = runner.culture.time_ms
-        runner.events.append({"t_ms": t, "kind": "age", "detail": {"days": req.days}})
-        return h
+            return runner.bench.age(req.days)
 
     @app.post("/api/control")
     def control(req: DashControl) -> dict[str, Any]:

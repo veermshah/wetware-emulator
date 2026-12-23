@@ -48,6 +48,10 @@
 
 ::: wetware.batch
 
+## Bench
+
+::: wetware.bench
+
 ## Client
 
 ::: wetware.client

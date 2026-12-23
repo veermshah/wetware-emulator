@@ -4,33 +4,40 @@
 [![Docs](https://github.com/veermshah/wetware-emulator/actions/workflows/docs.yml/badge.svg)](https://veermshah.github.io/wetware-emulator/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A simulated cortical culture on a virtual multi-electrode array (MEA), with
-the kind of API you would use to run experiments on real neurons remotely:
-stimulate electrodes, record spikes, close the loop, watch the culture age.
+**Practice on a simulated dish of neurons before you use a real one.**
 
-![Live dashboard](docs/img/dashboard.png)
+Labs grow living neurons on chips of electrodes and run experiments on them,
+but time on a real dish is scarce, slow and expensive. This is a stand-in:
+1,000 simulated neurons under 64 electrodes, with the kind of Python and HTTP
+API a remote lab gives you. Write the experiment here, find what breaks, then
+take the working version to real cells.
 
-## Why I built this
+### [Try it in your browser](https://veermshah.github.io/wetware-emulator/)
 
-Biological computing experiments are hard to get started with. Living
-neurons on MEAs can now be reached over the internet (Jordan et al., 2024),
-and closed-loop work such as neurons playing Pong (Kagan et al., 2022) has
-made the field very visible, but access is scarce, slow and expensive, and I
-don't have a wet lab. I wanted a place to write and debug the whole
-experiment first: the stimulation protocol, the closed-loop logic, the
-analysis and the file handling, against something that behaves roughly like a
-culture and fails in the same ways (stimulation artifacts, noisy electrodes,
-bursts that swamp your evoked response, electrodes that die).
+Nothing to install: the page runs this package.
 
-This is a model, not real neurons. See [Limitations](#limitations).
+[![The bench: a spike raster and voltage trace on an oscilloscope tube, an electrode grid and stimulation knobs](docs/img/dashboard.png)](https://veermshah.github.io/wetware-emulator/)
+
+It is for people about to run a stimulation experiment on a remote
+neuron platform or a shared rig, and for anyone learning how one works. It
+lets you make these mistakes for free:
+
+| On a real rig | Here |
+|---|---|
+| Your own pulse blinds the electrodes | Pulses add an artifact and recording is blanked for 3 ms |
+| Cells tire when driven fast | The response falls from 14.8 spikes per pulse at 1 Hz to 2.9 at 10 Hz |
+| The dish fires on its own | Spontaneous bursts land on top of the response you want to measure |
+| Cells and electrodes die | `culture.age(30)` kills some of both, and your script has to cope |
+| A bad pulse does damage | Unsafe or unbalanced pulses raise an error and send nothing |
+
+This is a model, not real neurons. It can debug an experiment; it can't
+predict the result. See [Limitations](#limitations).
 
 ## Quickstart
 
 ```bash
-git clone https://github.com/veermshah/wetware-emulator && cd wetware-emulator
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-wetware demo --plot demo.png
+pip install "wetware[server,plot] @ git+https://github.com/veermshah/wetware-emulator"
+wetware dashboard     # the bench above, at http://127.0.0.1:8050
 ```
 
 In five lines of Python:
@@ -44,7 +51,16 @@ rec = culture.record(duration_ms=1000)  # -> SpikeTrains
 print(rec.firing_rates_hz.reshape(8, 8))
 ```
 
-Docs: <https://veermshah.github.io/wetware-emulator/>
+Docs: <https://veermshah.github.io/wetware-emulator/getting-started/>
+
+## Why I built this
+
+Living neurons on MEAs can now be reached over the internet (Jordan et al.,
+2024), and closed-loop work such as neurons playing Pong (Kagan et al., 2022)
+has made the field very visible, but I don't have a wet lab. I wanted a place
+to write and debug the whole experiment first: the stimulation protocol, the
+closed-loop logic, the analysis and the file handling, against something that
+fails in the same ways.
 
 ## What is in it
 
@@ -70,8 +86,10 @@ Docs: <https://veermshah.github.io/wetware-emulator/>
 - **HTTP server and client.** `wetware serve` exposes the same operations
   over HTTP, and `WetwareClient` mirrors the local API, so an experiment
   looks like remote-platform work.
-- **Live dashboard.** `wetware dashboard` streams a running culture to the
-  browser: electrode heatmap, raster, firing rate and stimulation buttons.
+- **Live bench.** `wetware dashboard` streams a running culture to the
+  browser: raster, voltage trace, electrode grid and stimulation knobs. Every
+  train is scored, and a session exports as a Python script or HDF5. The
+  public site runs the same bench with [Pyodide](https://pyodide.org).
 - **YAML protocols.** `wetware run protocol.yaml` executes trains, ramps,
   closed-loop blocks and aging steps and writes HDF5 plus a summary figure.
 - **Analysis.** Burst detection, rate maps, PSTHs, cross-correlograms,
@@ -223,16 +241,21 @@ on all 64 channels:
 A 1000-neuron culture therefore runs about 15 times faster than real time,
 and a 50 Hz closed loop has plenty of headroom.
 
-## Tests
+## Tests and development
 
 ```bash
+git clone https://github.com/veermshah/wetware-emulator && cd wetware-emulator
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev,docs]"
 pytest -q
+python scripts/build_site.py && python -m http.server -d site 8000
 ```
 
 The suite covers the API contract, determinism under a seed, every
 stimulation safety check, closed-loop timing on the simulation clock, the
-HDF5 round trip, the server endpoints and client, the dashboard, protocols,
-batches and the analysis functions. CI also runs ruff and mypy.
+HDF5 round trip, the server endpoints and client, the bench and dashboard,
+protocols, batches and the analysis functions. CI also runs ruff and mypy,
+builds the site and uses it in a browser.
 
 ## Limitations
 

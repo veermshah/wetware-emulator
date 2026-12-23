@@ -100,3 +100,22 @@ def test_protocol_uses_given_culture():
     c = Culture(n_neurons=120, seed=0, mea=MEA(rows=2, cols=2))
     res = run_protocol({"blocks": [{"type": "rest", "duration_ms": 100}]}, culture=c)
     assert res.recording.metadata["n_neurons"] == 120
+
+
+def test_protocol_survives_electrodes_that_die():
+    c = Culture(n_neurons=150, seed=1)
+    c.mea.mark_dead([20])
+    blocks = [
+        {"type": "pulse", "electrodes": [19, 20], "amplitude_ua": 10, "tail_ms": 50},
+        {"type": "pulse", "electrodes": [20], "amplitude_ua": 10, "tail_ms": 50},
+        {
+            "type": "closed_loop",
+            "hz": 20,
+            "duration_ms": 100,
+            "rule": {"type": "periodic", "stimulate": [20]},
+        },
+    ]
+    res = run_protocol({"name": "x", "blocks": blocks}, culture=c)
+    assert res.recording.stim.electrodes == [(19,)]
+    assert [e.params["skipped_electrodes"] for e in res.epochs] == [[20]] * 3
+    assert res.summary["skipped_electrodes"] == [20] and res.recording.duration_ms == 200

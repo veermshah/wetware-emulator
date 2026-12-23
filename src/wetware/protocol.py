@@ -38,6 +38,10 @@ Block types
 ``set``          change ``plasticity`` (true/false).
 ``repeat``       run nested ``blocks`` ``times`` times.
 
+Electrodes die as a culture ages. A protocol does not stop when one it uses
+has failed: it stimulates the electrodes that still work, keeps recording, and
+lists the ones it left out in the epoch's ``skipped_electrodes``.
+
 Closed-loop rules
 -----------------
 ``threshold``  stimulate ``stimulate`` electrodes when the spike count on the
@@ -168,27 +172,26 @@ def _pulse(b: dict[str, Any], amp: float | None = None) -> Waveform:
     )
 
 
-def _make_rule(rule: dict[str, Any]) -> Callable[[LoopFrame], None]:
+def _make_rule(rule: dict[str, Any], targets: list[int]) -> Callable[[LoopFrame], None]:
     kind = rule["type"]
     if kind == "python":
         mod_name, _, fn_name = str(rule["callback"]).partition(":")
         fn: Callable[[LoopFrame], None] = getattr(importlib.import_module(mod_name), fn_name)
         return fn
     pulse = biphasic_pulse(float(rule.get("amplitude_ua", 8.0)), float(rule.get("phase_us", 200.0)))
-    targets = list(rule["stimulate"])
     if kind == "threshold":
         watch = list(rule["watch"])
         thr = float(rule["threshold"])
 
         def threshold_rule(frame: LoopFrame) -> None:
-            if frame.counts[watch].sum() >= thr:
+            if targets and frame.counts[watch].sum() >= thr:
                 frame.stimulate(targets, pulse)
 
         return threshold_rule
     every = int(rule.get("every", 1))
 
     def periodic_rule(frame: LoopFrame) -> None:
-        if frame.cycle % every == 0:
+        if targets and frame.cycle % every == 0:
             frame.stimulate(targets, pulse)
 
     return periodic_rule
@@ -213,26 +216,37 @@ def _run_blocks(
         t = b["type"]
         name = b.get("name", f"{prefix}{i}:{t}")
         start = culture.time_ms
+        wanted = b["rule"].get("stimulate", []) if t == "closed_loop" else b.get("electrodes", [])
+        wanted = [int(e) for e in np.atleast_1d(np.asarray(wanted, dtype=int))]
+        dead = set(culture.mea.dead_electrodes)
+        els = [e for e in wanted if e not in dead]
+
+        def stimulate(
+            wave: Waveform | PulseTrain, delay_ms: float = 0.0, els: list[int] = els
+        ) -> None:
+            if els:
+                culture.stimulate(els, wave, delay_ms)
+
         if t == "rest":
             rec(float(b["duration_ms"]))
         elif t == "pulse":
-            culture.stimulate(b["electrodes"], _pulse(b))
+            stimulate(_pulse(b))
             rec(float(b.get("tail_ms", 500.0)))
         elif t == "train":
             train = PulseTrain(_pulse(b), int(b["n_pulses"]), float(b["frequency_hz"]))
-            culture.stimulate(b["electrodes"], train)
+            stimulate(train)
             rec(float(train.onsets_ms[-1]) + float(b.get("tail_ms", 500.0)))
         elif t == "ramp":
             amps = np.linspace(float(b["start_ua"]), float(b["stop_ua"]), int(b["steps"]))
             for a in amps:
-                culture.stimulate(b["electrodes"], _pulse(b, a))
+                stimulate(_pulse(b, a))
                 rec(float(b["interval_ms"]))
         elif t == "paired_pulse":
-            culture.stimulate(b["electrodes"], _pulse(b))
-            culture.stimulate(b["electrodes"], _pulse(b), delay_ms=float(b["isi_ms"]))
+            stimulate(_pulse(b))
+            stimulate(_pulse(b), delay_ms=float(b["isi_ms"]))
             rec(float(b["isi_ms"]) + float(b.get("tail_ms", 500.0)))
         elif t == "closed_loop":
-            cb = _make_rule(b["rule"])
+            cb = _make_rule(b["rule"], els)
             with culture.closed_loop(
                 cb, hz=float(b["hz"]), latency_ms=float(b.get("latency_ms", 0.0)), raw=raw
             ) as loop:
@@ -249,6 +263,8 @@ def _run_blocks(
                 _run_blocks(culture, b["blocks"], rec_opts, parts, epochs, f"{name}#{k}/")
             continue
         params = {k: v for k, v in b.items() if k not in ("type", "name", "blocks")}
+        if len(els) < len(wanted):
+            params["skipped_electrodes"] = [e for e in wanted if e in dead]
         epochs.append(Epoch(name, t, start, culture.time_ms, params))
 
 
@@ -286,6 +302,9 @@ def run_protocol(
         "n_spikes": int(recording.counts.sum()),
         "n_stim_pulses": len(recording.stim),
         "n_epochs": len(epochs),
+        "skipped_electrodes": sorted(
+            {e for ep in epochs for e in ep.params.get("skipped_electrodes", [])}
+        ),
         **analysis.summarize(recording),
         "health": c.health.to_dict(),
     }

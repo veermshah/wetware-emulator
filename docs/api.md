@@ -106,7 +106,8 @@ wall clock and counts `loop.overruns`.
 
 `wetware run protocol.yaml` or `wetware.protocol.run_protocol(source, out_dir)`.
 Block types: `rest`, `pulse`, `train`, `ramp`, `paired_pulse`, `closed_loop`,
-`age`, `set`, `repeat`. Closed-loop rules: `threshold`, `periodic`, `python`.
+`age`, `set`, `repeat`. If an electrode dies partway, the protocol carries on
+with the others and lists it under `skipped_electrodes`. Closed-loop rules: `threshold`, `periodic`, `python`.
 See `protocols/` for examples.
 
 ## Batches
@@ -162,6 +163,13 @@ Culture(neuron_model="qif")
 
 Interactive OpenAPI docs are at `/docs` on a running server. The server keeps
 cultures in memory and has no authentication; bind it to localhost.
+
+## Bench
+
+`wetware.bench.Bench` is what the dashboard and the public site run. Use it to
+build your own front end: `step()` returns a JSON-friendly frame,
+`stimulate(...)` sends a train and scores it when it ends, `script()` and
+`recording()` export the session.
 
 ## CLI
 

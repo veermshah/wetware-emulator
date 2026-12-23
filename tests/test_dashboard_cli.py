@@ -1,9 +1,11 @@
+import re
+
 import pytest
 
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from wetware import MEA, Culture
+from wetware import MEA, Culture, load_hdf5
 from wetware.cli import _parse_range, main
 from wetware.dashboard import create_dashboard_app
 
@@ -18,7 +20,9 @@ def dash():
 
 def test_dashboard_page_and_frames(dash):
     page = dash.get("/")
-    assert page.status_code == 200 and '<canvas id="heat"' in page.text
+    assert page.status_code == 200 and 'id="bench"' in page.text
+    for asset in re.findall(r'"(/static/[^"]+)"', page.text):
+        assert dash.get(asset).status_code == 200, asset
     f = dash.post("/api/step").json()
     assert f["type"] == "frame" and len(f["counts"]) == 16 and f["t_ms"] == 50
     with dash.websocket_connect("/ws") as ws:
@@ -40,6 +44,21 @@ def test_dashboard_controls(dash):
         "speed": 2,
     }
     assert dash.get("/api/info").json()["events"][0]["kind"] == "stim"
+
+
+def test_dashboard_listen_script_recording_and_reset(dash, tmp_path):
+    assert dash.get("/api/recording.h5").status_code == 409
+    assert dash.post("/api/listen", json={"electrode": 5}).json() == {"electrode": 5}
+    assert dash.post("/api/listen", json={"electrode": 16}).status_code == 422
+    f = dash.post("/api/step").json()
+    assert f["listen"] == 5 and len(f["trace_uv"]) == 500
+    path = tmp_path / "r.h5"
+    path.write_bytes(dash.get("/api/recording.h5").content)
+    assert load_hdf5(path).duration_ms == 50
+    assert "Culture(n_neurons=200, seed=1" in dash.get("/api/script").text
+    info = dash.post("/api/reset", json={"seed": 9}).json()
+    assert info["seed"] == 9 and info["n_neurons"] == 200 and info["time_ms"] == 0
+    assert dash.post("/api/step").json()["listen"] == 5
 
 
 def test_parse_range():
