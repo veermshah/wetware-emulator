@@ -86,6 +86,6 @@ button:disabled { cursor: not-allowed; }
 @media (max-width: 640px) {
   .wb-case { padding: 12px 12px 16px; border-radius: 8px; } .wb-status { margin-left: 0; }
   .wb-reads { grid-template-columns: repeat(3, auto); } .wb-tube { min-height: 340px; }
-  .wb-paper { grid-template-columns: 1fr; padding: 16px 14px; } .wb-el { min-height: 34px; } .wb-dial { width: 84px; height: 84px; }
+  .wb-paper { grid-template-columns: 1fr; padding: 16px 14px; } .wb-el { aspect-ratio: 1; min-width: 0; } .wb-grid { gap: 3px; } .wb-paper text, .wb-paper .num { font-size: 18px; } .wb-dial { width: 84px; height: 84px; }
 }
 @media (prefers-reduced-motion: no-preference) { .wb-ptr { transition: transform .12s; } }
