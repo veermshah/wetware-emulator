@@ -79,6 +79,8 @@ def cmd_run(a: argparse.Namespace) -> int:
     for k in ("n_spikes", "n_stim_pulses", "mean_rate_hz", "burst_rate_hz"):
         v = res.summary[k]
         print(f"  {k}: {v:.3g}" if isinstance(v, float) else f"  {k}: {v}")
+    if res.summary["skipped_electrodes"]:
+        print(f"  died along the way, no longer stimulated: {res.summary['skipped_electrodes']}")
     if res.hdf5_path:
         print(f"  wrote {res.hdf5_path}")
     if res.figure_path:
@@ -143,7 +145,7 @@ def build_parser() -> argparse.ArgumentParser:
     db.add_argument("--host", default="127.0.0.1")
     db.add_argument("--port", type=int, default=8050)
     db.add_argument("--neurons", type=int, default=1000)
-    db.add_argument("--seed", type=int, default=0)
+    db.add_argument("--seed", type=int, default=42)
     db.add_argument("--div", type=float, default=21.0)
     db.add_argument("--model", default="izhikevich")
     db.add_argument("--frame-ms", type=float, default=100.0)

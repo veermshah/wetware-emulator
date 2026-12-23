@@ -47,7 +47,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import h5py
 import numpy as np
 
 from .recording import SpikeTrains, StimLog
@@ -74,6 +73,8 @@ def save_hdf5(
     Returns:
         The path written.
     """
+    import h5py  # deferred so the simulator loads without HDF5 (e.g. in a browser)
+
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc).isoformat()
@@ -142,6 +143,8 @@ def save_hdf5(
 
 def load_hdf5(path: str | Path) -> SpikeTrains:
     """Read a file written by :func:`save_hdf5` back into a :class:`SpikeTrains`."""
+    import h5py
+
     with h5py.File(path, "r") as f:
         meta = json.loads(f["general/culture"].attrs["metadata_json"])
         dev = f["general/devices/mea"]

@@ -1,0 +1,7 @@
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #d9cdb4;
+  --md-primary-bg-color: #3b362a;
+  --md-primary-bg-color--light: #5d5542;
+  --md-typeset-a-color: #1a4f9c;
+}
+.md-nav__link--active, .md-nav__item .md-nav__link--active { color: #b13c10; }
