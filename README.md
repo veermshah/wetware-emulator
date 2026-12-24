@@ -12,6 +12,10 @@ but time on a real dish is scarce, slow and expensive. This is a stand-in:
 API a remote lab gives you. Write the experiment here, find what breaks, then
 take the working version to real cells.
 
+[![A green oscilloscope draws a dish of neurons, one bad pulse wipes it out, and the tube turns into the browser bench](docs/img/film-preview.webp)](https://www.veermshah.com/projects/wetware-emulator/#film)
+
+[Watch the film with sound](https://www.veermshah.com/projects/wetware-emulator/#film) (0:45).
+
 ### [Try it in your browser](https://veermshah.github.io/wetware-emulator/)
 
 Nothing to install: the page runs this package.
